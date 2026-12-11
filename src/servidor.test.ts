@@ -1,0 +1,132 @@
+import assert from 'node:assert/strict';
+import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
+import test from 'node:test';
+import { atenderPedido } from './servidor.js';
+
+const CHAVE_GERENTE = 'bp_11111111-1111-4111-8111-111111111111';
+const CHAVE_DEV = 'bp_22222222-2222-4222-8222-222222222222';
+const ACCESS_GERENTE = 'bp_aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
+const ACCESS_DEV = 'bp_bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbb2';
+
+function lerBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const partes: Buffer[] = [];
+    req.on('data', (p) => partes.push(p as Buffer));
+    req.on('end', () => resolve(Buffer.concat(partes).toString('utf8')));
+    req.on('error', reject);
+  });
+}
+
+async function subir(
+  atender: (req: IncomingMessage, res: ServerResponse) => Promise<void> | void,
+): Promise<{ url: string; fechar: () => Promise<void> }> {
+  const server = createServer((req, res) => {
+    Promise.resolve(atender(req, res)).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(500);
+        res.end();
+      }
+    });
+  });
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()));
+  const endereco = server.address();
+  const porta = typeof endereco === 'object' && endereco ? endereco.port : 0;
+  return {
+    url: `http://127.0.0.1:${porta}`,
+    fechar: () => new Promise((resolve) => server.close(() => resolve())),
+  };
+}
+
+test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
+  let refresh = 0;
+  const api = await subir(async (req, res) => {
+    const body = await lerBody(req);
+    const json = body ? JSON.parse(body) as { refreshToken?: string; token?: string } : {};
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/mcp/refresh') {
+      refresh += 1;
+      const accessToken = json.refreshToken === CHAVE_DEV ? ACCESS_DEV : ACCESS_GERENTE;
+      res.end(JSON.stringify({
+        accessToken,
+        expiraEm: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }));
+      return;
+    }
+    if (req.url === '/api/mcp/validar') {
+      const dev = json.token === ACCESS_DEV;
+      res.end(JSON.stringify({
+        usuarioId: dev ? 2 : 1,
+        nome: dev ? 'Dev' : 'Gerente',
+        email: dev ? 'dev@bluepay.com.br' : 'gerente@bluepay.com.br',
+        role: dev ? 'DESENVOLVEDOR' : 'GERENTE_COMERCIAL',
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end(JSON.stringify({ message: 'nao encontrado' }));
+  });
+
+  process.env.BLUEPAY_API_URL = api.url;
+  const mcp = await subir(atenderPedido);
+
+  try {
+    const saude = await fetch(`${mcp.url}/health`);
+    assert.equal(saude.status, 200);
+
+    const semChave = await fetch(`${mcp.url}/mcp`, { method: 'POST' });
+    assert.equal(semChave.status, 401);
+    assert.equal(refresh, 0);
+
+    const chaveRuim = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers: { 'X-MCP-Key': 'segredo-qualquer' },
+    });
+    assert.equal(chaveRuim.status, 401);
+    const textoRuim = await chaveRuim.text();
+    assert.equal(textoRuim.includes('segredo-qualquer'), false);
+
+    const lista = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'X-MCP-Key': CHAVE_GERENTE,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    assert.equal(lista.status, 200);
+    const corpoGerente = await lista.text();
+    assert.equal(corpoGerente.includes('membros_equipe'), true);
+    assert.equal(corpoGerente.includes('meu_resumo'), true);
+    assert.equal(corpoGerente.includes('meus_clientes'), false);
+    assert.equal(corpoGerente.includes(CHAVE_GERENTE), false);
+
+    const listaDev = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'X-MCP-Key': CHAVE_DEV,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    const corpoDev = await listaDev.text();
+    assert.equal(corpoDev.includes('meus_clientes'), true);
+    assert.equal(corpoDev.includes('membros_equipe'), true);
+
+    const deNovo = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json, text/event-stream',
+        'X-MCP-Key': CHAVE_GERENTE,
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 3, method: 'tools/list' }),
+    });
+    assert.equal(deNovo.status, 200);
+    assert.equal(refresh, 2);
+  } finally {
+    await mcp.fechar();
+    await api.fechar();
+  }
+});
