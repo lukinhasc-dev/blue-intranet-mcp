@@ -1,0 +1,30 @@
+{
+  "name": "@bluepay-co/blue-intranet-mcp",
+  "version": "0.1.0",
+  "description": "MCP server para consultar métricas e clientes da Intranet Bluepay via assistentes de IA.",
+  "type": "module",
+  "main": "dist/index.js",
+  "bin": {
+    "blue-intranet-mcp": "dist/index.js"
+  },
+  "scripts": {
+    "build": "tsup src/index.ts --format esm --target node20 --clean --minify",
+    "start": "node dist/index.js",
+    "dev": "tsx src/index.ts",
+    "typecheck": "tsc --noEmit",
+    "test": "tsx --test src/servidor.test.ts"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "private": true,
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.12.1"
+  },
+  "devDependencies": {
+    "tsup": "^8.4.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "@types/node": "^22.0.0"
+  }
+}
