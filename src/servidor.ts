@@ -1,16 +1,19 @@
+import { createHash } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
-import { chaveValida, criarCliente, type UsuarioMcp } from './api-client.js';
+import { chaveValida, criarCliente, ErroMcp, type UsuarioMcp } from './api-client.js';
 import { registrarToolsMetricas } from './tools/metricas.js';
 import { registrarToolsClientes } from './tools/clientes.js';
 import { registrarToolsCarteira } from './tools/carteira.js';
 import { registrarToolsGerente } from './tools/gerente.js';
 
+/** Métricas pessoais e carteira. A API dessas rotas não atende gerente. */
 const VENDEDOR = new Set(['INSIGHT_SALES', 'KAM', 'DESENVOLVEDOR']);
 const GERENTE = new Set(['GERENTE_INSIDE_CX', 'GERENTE_COMERCIAL', 'DESENVOLVEDOR']);
 
-const LIMITE_POR_MINUTO = 120;
+const LIMITE_POR_CHAVE = 120;
+const LIMITE_SEM_CHAVE = 300;
 const janela = new Map<string, { n: number; ate: number }>();
 
 function enviar(res: ServerResponse, status: number, body: unknown) {
@@ -24,31 +27,40 @@ function ipDoPedido(req: IncomingMessage): string {
   return req.socket.remoteAddress || 'desconhecido';
 }
 
-function limitado(ip: string): boolean {
+function balde(prefixo: string, valor: string): string {
+  return prefixo + createHash('sha256').update(valor).digest('hex').slice(0, 16);
+}
+
+function estourou(id: string, max: number): boolean {
   const agora = Date.now();
-  const item = janela.get(ip);
+  const item = janela.get(id);
   if (!item || agora >= item.ate) {
     if (janela.size > 5000) {
       for (const [chave, valor] of janela) {
         if (agora >= valor.ate) janela.delete(chave);
       }
     }
-    janela.set(ip, { n: 1, ate: agora + 60_000 });
+    janela.set(id, { n: 1, ate: agora + 60_000 });
     return false;
   }
   item.n += 1;
-  return item.n > LIMITE_POR_MINUTO;
+  return item.n > max;
 }
 
 function registrarTools(server: McpServer, usuario: UsuarioMcp, cliente: ReturnType<typeof criarCliente>) {
-  registrarToolsMetricas(server, cliente);
   if (VENDEDOR.has(usuario.role)) {
+    registrarToolsMetricas(server, cliente);
     registrarToolsClientes(server, cliente);
     registrarToolsCarteira(server, cliente);
   }
   if (GERENTE.has(usuario.role)) {
     registrarToolsGerente(server, cliente);
   }
+}
+
+function statusDoErro(err: unknown): number {
+  if (err instanceof ErroMcp && err.status >= 400 && err.status < 600) return err.status;
+  return 401;
 }
 
 export async function atenderPedido(req: IncomingMessage, res: ServerResponse): Promise<void> {
@@ -65,15 +77,19 @@ export async function atenderPedido(req: IncomingMessage, res: ServerResponse): 
   }
 
   const ip = ipDoPedido(req);
-  if (limitado(ip)) {
-    enviar(res, 429, { error: 'Muitas requisições. Aguarde um minuto.' });
-    return;
-  }
-
   const bruto = req.headers['x-mcp-key'];
   const chave = typeof bruto === 'string' ? bruto.trim() : '';
   if (!chaveValida(chave)) {
+    if (estourou(balde('ip:', ip), LIMITE_SEM_CHAVE)) {
+      enviar(res, 429, { error: 'Muitas requisições. Aguarde um minuto.' });
+      return;
+    }
     enviar(res, 401, { error: 'Chave MCP ausente ou inválida.' });
+    return;
+  }
+
+  if (estourou(balde('chave:', chave), LIMITE_POR_CHAVE)) {
+    enviar(res, 429, { error: 'Muitas requisições. Aguarde um minuto.' });
     return;
   }
 
@@ -84,7 +100,7 @@ export async function atenderPedido(req: IncomingMessage, res: ServerResponse): 
   } catch (err) {
     console.error(`[blue-intranet-mcp] autenticacao recusada ip=${ip}`);
     const mensagem = err instanceof Error ? err.message : 'Falha ao autenticar.';
-    enviar(res, 401, { error: mensagem });
+    enviar(res, statusDoErro(err), { error: mensagem });
     return;
   }
 

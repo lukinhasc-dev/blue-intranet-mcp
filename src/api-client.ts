@@ -3,6 +3,17 @@ import { config } from './config.js';
 
 const FORMATO_CHAVE = /^bp_[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
+/** Falha da API da intranet, com o status HTTP para o servidor decidir se renova. */
+export class ErroMcp extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'ErroMcp';
+    this.status = status;
+  }
+}
+
 export interface UsuarioMcp {
   usuarioId: number;
   nome: string;
@@ -56,19 +67,19 @@ async function renovarUmaVez(chave: string, tentativa: number): Promise<CacheAce
       body: JSON.stringify({ refreshToken: chave }),
     });
   } catch {
-    throw new Error('Intranet indisponível.');
+    throw new ErroMcp('Intranet indisponível.', 503);
   }
 
   if (res.status === 409 && tentativa < 1) {
     return renovarUmaVez(chave, tentativa + 1);
   }
   if (!res.ok) {
-    throw new Error(await mensagemDaApi(res, 'Chave MCP recusada.'));
+    throw new ErroMcp(await mensagemDaApi(res, 'Chave MCP recusada.'), res.status);
   }
 
   const dados = await res.json() as { accessToken?: unknown; expiraEm?: unknown };
   if (typeof dados.accessToken !== 'string' || typeof dados.expiraEm !== 'string') {
-    throw new Error('Resposta de renovação inválida.');
+    throw new ErroMcp('Resposta de renovação inválida.', 502);
   }
 
   const entrada: CacheAcesso = {
@@ -106,14 +117,14 @@ async function identificar(accessToken: string): Promise<UsuarioMcp> {
       body: JSON.stringify({ token: accessToken }),
     });
   } catch {
-    throw new Error('Intranet indisponível.');
+    throw new ErroMcp('Intranet indisponível.', 503);
   }
   if (!res.ok) {
-    throw new Error(await mensagemDaApi(res, 'Falha ao identificar o usuário.'));
+    throw new ErroMcp(await mensagemDaApi(res, 'Falha ao identificar o usuário.'), res.status);
   }
   const usuario = await res.json() as Partial<UsuarioMcp>;
   if (typeof usuario.role !== 'string' || typeof usuario.email !== 'string') {
-    throw new Error('Identidade MCP inválida.');
+    throw new ErroMcp('Identidade MCP inválida.', 502);
   }
   return usuario as UsuarioMcp;
 }
@@ -121,13 +132,16 @@ async function identificar(accessToken: string): Promise<UsuarioMcp> {
 export function criarCliente(chave: string): ClienteMcp {
   return {
     async inicializar() {
-      let acesso = await acessoAtual(chave);
+      const acesso = await acessoAtual(chave);
       try {
         return await identificar(acesso.accessToken);
-      } catch {
+      } catch (err) {
+        // Só o access token expirado justifica outra renovação.
+        // 403, 429 e 5xx sobem direto para não queimar o teto compartilhado.
+        if (!(err instanceof ErroMcp) || err.status !== 401) throw err;
         cache.delete(idDaChave(chave));
-        acesso = await renovar(chave);
-        return identificar(acesso.accessToken);
+        const novo = await renovar(chave);
+        return identificar(novo.accessToken);
       }
     },
 

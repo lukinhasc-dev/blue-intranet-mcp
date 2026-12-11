@@ -97,7 +97,7 @@ test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
     assert.equal(lista.status, 200);
     const corpoGerente = await lista.text();
     assert.equal(corpoGerente.includes('membros_equipe'), true);
-    assert.equal(corpoGerente.includes('meu_resumo'), true);
+    assert.equal(corpoGerente.includes('meu_resumo'), false);
     assert.equal(corpoGerente.includes('meus_clientes'), false);
     assert.equal(corpoGerente.includes(CHAVE_GERENTE), false);
 
@@ -112,6 +112,7 @@ test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
     });
     const corpoDev = await listaDev.text();
     assert.equal(corpoDev.includes('meus_clientes'), true);
+    assert.equal(corpoDev.includes('meu_resumo'), true);
     assert.equal(corpoDev.includes('membros_equipe'), true);
 
     const deNovo = await fetch(`${mcp.url}/mcp`, {
@@ -125,6 +126,64 @@ test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
     });
     assert.equal(deNovo.status, 200);
     assert.equal(refresh, 2);
+  } finally {
+    await mcp.fechar();
+    await api.fechar();
+  }
+});
+
+test('403 e 429 do validar não disparam outro refresh', async () => {
+  const chave = 'bp_33333333-3333-4333-8333-333333333333';
+  let refresh = 0;
+  let validar = 0;
+  const api = await subir(async (req, res) => {
+    await lerBody(req);
+    if (req.url === '/api/mcp/refresh') {
+      refresh += 1;
+      res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({
+        accessToken: 'bp_cccccccc-cccc-4ccc-8ccc-ccccccccccc3',
+        expiraEm: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }));
+      return;
+    }
+    if (req.url === '/api/mcp/validar') {
+      validar += 1;
+      const status = validar === 1 ? 403 : 429;
+      const message = status === 403
+        ? 'Cargo sem permissão para usar o MCP.'
+        : 'Muitas requisições ao MCP. Aguarde um minuto.';
+      res.writeHead(status, { 'Content-Type': 'application/json' });
+      res.end(JSON.stringify({ message }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  process.env.BLUEPAY_API_URL = api.url;
+  const mcp = await subir(atenderPedido);
+  const headers = {
+    'Content-Type': 'application/json',
+    Accept: 'application/json, text/event-stream',
+    'X-MCP-Key': chave,
+  };
+  try {
+    const negado = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+    });
+    assert.equal(negado.status, 403);
+    assert.equal((await negado.text()).includes('Cargo sem permissão'), true);
+    assert.equal(refresh, 1);
+
+    const limitado = await fetch(`${mcp.url}/mcp`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list' }),
+    });
+    assert.equal(limitado.status, 429);
+    assert.equal(refresh, 1);
   } finally {
     await mcp.fechar();
     await api.fechar();
