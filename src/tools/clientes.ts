@@ -10,7 +10,7 @@ export function registrarToolsClientes(server: McpServer, cliente: ClienteMcp) {
     {
       busca: z.string().optional().describe('Texto para filtrar por nome ou CNPJ.'),
       pagina: z.number().optional().describe('Número da página (padrão: 1).'),
-      ordenar: z.string().optional().describe('Campo de ordenação (ex: receita_liquida, nome).'),
+      ordenar: z.enum(['receita_liquida', 'nome', 'tpv']).optional().describe('Campo de ordenação.'),
     },
     async ({ busca, pagina, ordenar }) => {
       const res = await apiGet('/api/clientes', { busca, pagina, ordenar });
@@ -22,9 +22,9 @@ export function registrarToolsClientes(server: McpServer, cliente: ClienteMcp) {
   server.tool(
     'cliente_detalhe',
     'Ficha detalhada de um cliente: dados cadastrais, receita mensal, produtos ativos, histórico.',
-    { id: z.number().describe('ID do cliente.'), mes: z.number().optional(), ano: z.number().optional() },
+    { id: z.number().int().positive().describe('ID do cliente.'), mes: z.number().optional(), ano: z.number().optional() },
     async ({ id, mes, ano }) => {
-      const res = await apiGet(`/api/clientes/${id}`, { mes, ano });
+      const res = await apiGet(`/api/clientes/${Math.floor(id)}`, { mes, ano });
       if (!res.ok) return { content: [{ type: 'text' as const, text: `Erro: ${(res.data as any).message ?? res.status}` }] };
       return { content: [{ type: 'text' as const, text: JSON.stringify(res.data, null, 2) }] };
     },
