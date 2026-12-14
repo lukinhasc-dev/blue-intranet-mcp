@@ -9,7 +9,7 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
   const { apiGet } = cliente;
   server.tool(
     'meu_resumo',
-    'Resumo de receitas do mês atual: receita líquida, meta, atingimento, comparativo com o mês anterior.',
+    'Dashboard completo do vendedor com COMPARATIVOS embutidos: receita/meta do mês, dados de hoje (receita, clientes ativos, clientes novos), histórico dos últimos 6 meses (receita, TPV, clientes ativos e novos por mês — comparar mês vs mês), dados ANUAIS (receita, TPV, clientes ativos e novos, top clientes, comparativo ano anterior), YoY mês a mês, e RETENÇÃO de clientes (novos/recorrentes/perdidos vs mês anterior, taxa de retenção %). Use para "fiz mais esse mês ou no passado?", "quantos clientes perdi esse mês?", "qual minha taxa de retenção?", "como estou comparado ao ano passado?".',
     { mes: mesParam, ano: anoParam },
     async ({ mes, ano }) => {
       const res = await apiGet('/api/metricas/meu-resumo', { mes, ano });
@@ -20,7 +20,7 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
 
   server.tool(
     'visao_geral',
-    'Visão geral do vendedor: receita acumulada no mês, ranking na equipe, evolução diária e projeção de fechamento.',
+    'Visão geral do vendedor no mês com quebra DIÁRIA e SEMANAL: receita acumulada, evolução por dia (dias[]) e por semana (semanas[]) com receita/TPV/clientesAtivos/clientesNovos em cada período, clientes que faturaram (clientesDoMes), clientes novos (clientesNovosDoMes). Use para "quantos clientes novos tive esse mês?", "qual semana do mês fui melhor?", "qual dia fiz mais receita?".',
     { mes: mesParam, ano: anoParam },
     async ({ mes, ano }) => {
       const res = await apiGet('/api/metricas/visao-geral', { mes, ano });
@@ -31,7 +31,7 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
 
   server.tool(
     'top_clientes',
-    'Lista os clientes que mais geraram receita para o vendedor no mês.',
+    'Top clientes do vendedor no mês por receita: nome, receita, TPV, taxa média, ticket médio, qtd tickets. Use para "quem é meu melhor cliente?", "quais clientes devo focar?", "meus 5 maiores clientes esse mês".',
     { mes: mesParam, ano: anoParam },
     async ({ mes, ano }) => {
       const res = await apiGet('/api/metricas/top-clientes', { mes, ano });
@@ -42,7 +42,7 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
 
   server.tool(
     'minha_composicao',
-    'Composição de receita do vendedor: quanto vem de cada produto (Maquininha, Link, Gateway, etc.).',
+    'Composição de receita do vendedor por PRODUTO no mês: Maquininha, Link de Pagamento, Gateway, Boleto, PIX, etc. Mostra qtd tickets, receita e % de cada produto. Use para "qual produto me traz mais receita?", "quanto vem de PIX?", "qual meu mix de produtos?".',
     { mes: mesParam, ano: anoParam },
     async ({ mes, ano }) => {
       const res = await apiGet('/api/metricas/minha-composicao', { mes, ano });
@@ -53,7 +53,7 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
 
   server.tool(
     'minha_equipe',
-    'Métricas da equipe do vendedor (IS ou KAM): receita total, ranking dos membros, meta coletiva.',
+    'Dashboard completo da equipe do vendedor (IS ou KAM): receita total, TPV, meta da equipe e % de atingimento, ranking dos membros (receita, meta, pct_meta, clientes ativos/novos), receita de hoje, dados do mês anterior, retenção de clientes (novos/recorrentes/perdidos), mix de produtos, histórico mensal com crescimento %, top clientes, dados ANUAIS com comparativo ano anterior e YoY. Use para "como está minha equipe?", "quem lidera o ranking?", "a equipe vai bater a meta?".',
     { mes: mesParam, ano: anoParam },
     async ({ mes, ano }) => {
       const res = await apiGet('/api/metricas/equipe', { mes, ano });
@@ -63,8 +63,21 @@ export function registrarToolsMetricas(server: McpServer, cliente: ClienteMcp) {
   );
 
   server.tool(
+    'minha_composicao_dia',
+    'Composição de receita do vendedor em um dia específico: receita, TPV, DOC, clientes que transacionaram (clientesAtivos), clientes novos (clientesNovos), lista de clientes com flag ehNovo, e taxa média. Use para "quanto eu fiz no dia X?", "quantos clientes novos tive no dia X?", "quais clientes transacionaram no dia X?".',
+    {
+      data: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).describe('Data no formato YYYY-MM-DD.'),
+    },
+    async ({ data }) => {
+      const res = await apiGet('/api/metricas/composicao-dia', { data });
+      if (!res.ok) return { content: [{ type: 'text' as const, text: `Erro: ${(res.data as any).message ?? res.status}` }] };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(res.data, null, 2) }] };
+    },
+  );
+
+  server.tool(
     'minha_composicao_anual',
-    'Composição de receita do vendedor mês a mês no ano: prêmio, white label, multibeneficios, adiantamento e total por mês. Útil para saber em qual mês o vendedor mais lucrou com um produto.',
+    'Composição de receita do vendedor MÊS A MÊS no ano: prêmio, white label, multibeneficios, adiantamento e total por mês. Use para "em qual mês eu mais lucrei com white label?", "como minha composição evoluiu no ano?", "quanto de multibeneficios fiz em cada mês?".',
     { ano: anoParam },
     async ({ ano }) => {
       const anoConsulta = ano ?? new Date().getFullYear();
