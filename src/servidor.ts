@@ -77,7 +77,7 @@ export async function atenderPedido(req: IncomingMessage, res: ServerResponse): 
   }
 
   const ip = ipDoPedido(req);
-  const bruto = req.headers['x-mcp-key'];
+  const bruto = req.headers['x-mcp-key'] || req.headers['x-api-key'];
   const chave = typeof bruto === 'string' ? bruto.trim() : '';
   if (!chaveValida(chave)) {
     if (estourou(balde('ip:', ip), LIMITE_SEM_CHAVE)) {
