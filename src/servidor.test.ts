@@ -58,7 +58,7 @@ test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
         usuarioId: dev ? 2 : 1,
         nome: dev ? 'Dev' : 'Gerente',
         email: dev ? 'dev@bluepay.com.br' : 'gerente@bluepay.com.br',
-        role: dev ? 'DESENVOLVEDOR' : 'GERENTE_COMERCIAL',
+        role: dev ? 'DESENVOLVEDOR' : 'HEAD_COMERCIAL',
       }));
       return;
     }
@@ -97,6 +97,13 @@ test('HTTP do MCP exige a chave e lista as tools do cargo', async () => {
     assert.equal(lista.status, 200);
     const corpoGerente = await lista.text();
     assert.equal(corpoGerente.includes('membros_equipe'), true);
+    assert.equal(corpoGerente.includes('ranking_unificado'), true);
+    assert.equal(corpoGerente.includes('historico_vendas'), true);
+    assert.equal(corpoGerente.includes('dashboard_vendedor'), true);
+    assert.equal(corpoGerente.includes('metricas_time'), true);
+    assert.equal(corpoGerente.includes('semanas_comerciais'), true);
+    assert.equal(corpoGerente.includes('vendas_hoje'), true);
+    assert.equal(corpoGerente.includes('insights_anuais'), true);
     assert.equal(corpoGerente.includes('meu_resumo'), false);
     assert.equal(corpoGerente.includes('meus_clientes'), false);
     assert.equal(corpoGerente.includes(CHAVE_GERENTE), false);

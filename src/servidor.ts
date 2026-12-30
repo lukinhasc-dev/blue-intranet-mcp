@@ -6,11 +6,14 @@ import { chaveValida, criarCliente, ErroMcp, type UsuarioMcp } from './api-clien
 import { registrarToolsMetricas } from './tools/metricas.js';
 import { registrarToolsClientes } from './tools/clientes.js';
 import { registrarToolsCarteira } from './tools/carteira.js';
-import { registrarToolsGerente } from './tools/gerente.js';
+import { registrarToolsGerente, registrarToolsHead } from './tools/gerente.js';
 
-/** Métricas pessoais e carteira. A API dessas rotas não atende gerente. */
+/** Métricas pessoais e carteira. A API dessas rotas não atende a Head. */
 const VENDEDOR = new Set(['INSIGHT_SALES', 'KAM', 'DESENVOLVEDOR']);
-const GERENTE = new Set(['GERENTE_INSIDE_CX', 'GERENTE_COMERCIAL', 'DESENVOLVEDOR']);
+/** Times e pessoas. A Head vê IS, KAM e cada pessoa. */
+const GERENTE = new Set(['GERENTE_INSIDE_CX', 'HEAD_COMERCIAL', 'DESENVOLVEDOR']);
+/** Empresa inteira: ranking unificado, histórico e metas. */
+const HEAD = new Set(['HEAD_COMERCIAL', 'DESENVOLVEDOR']);
 
 const LIMITE_POR_CHAVE = 120;
 const LIMITE_SEM_CHAVE = 300;
@@ -55,6 +58,9 @@ function registrarTools(server: McpServer, usuario: UsuarioMcp, cliente: ReturnT
   }
   if (GERENTE.has(usuario.role)) {
     registrarToolsGerente(server, cliente);
+  }
+  if (HEAD.has(usuario.role)) {
+    registrarToolsHead(server, cliente);
   }
 }
 
