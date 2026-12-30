@@ -18,7 +18,7 @@ claude mcp add --transport http --scope user bluepay-intranet https://bluepay-in
 unset CHAVE
 ```
 
-`$CHAVE` é a chave copiada em Configurações. Ela vale 7 dias.
+`$CHAVE` é a chave copiada em Configurações. Ela não expira. A T.I. liga e desliga o acesso sem trocar esse valor. Gerar outra chave na intranet substitui o valor, e a anterior para de funcionar.
 
 ## Variáveis de ambiente do container
 
@@ -45,17 +45,24 @@ unset CHAVE
 - `radar_risco` — Clientes em risco ou queda de receita
 - `cross_sell` — Oportunidades de cross-sell
 
-### Gerência (apenas gerentes)
-- `membros_equipe` — Membros da equipe
-- `clientes_equipe` — Clientes de toda a equipe
-- `receitas_equipe` — Receita por dia/semana da equipe
-- `ranking_equipe` — Ranking do dia ou da semana
-- `dashboard_vendedor` — Dashboard pessoal de um vendedor da equipe
+### Head Comercial
+A Head vê Inside Sales e KAM juntos (`COMERCIAL`) e o recorte de cada pessoa.
+- `membros_equipe` — Pessoas dos times, com ID
+- `clientes_equipe` — Clientes do time ou de uma pessoa
+- `receitas_equipe` — Receita por dia e semana
+- `ranking_equipe` — Ranking do dia, da semana ou do mês
+- `ranking_unificado` — Inside Sales e KAM juntos, inclusive no ano
+- `dashboard_vendedor` — Dashboard de uma pessoa (mês, trimestre ou ano)
+- `historico_vendas` — Vendas realizadas do dia, do mês ou do ano
+- `metricas_time` — Dashboard do time (Insights): mês, ano, cada pessoa
+- `semanas_comerciais`, `vendas_hoje`, `insights_anuais` — Semanas, o dia e o ano da empresa
+- `resumo_anual`, `resumo_dashboard`, `painel_metas` — Empresa e metas
 
 ## Segurança
 
 - O servidor roda na VM da intranet, no container `mcp`
 - A chave vai no header `X-MCP-Key` e fica só na configuração do Claude
 - A chave é pessoal e intransferível
-- O access token é renovado pelo container (a cada 5h)
-- Se o MCP for desativado ou o usuário bloqueado, a chave para de funcionar na próxima chamada
+- O access token interno é renovado pelo container. A chave do conector permanece
+- Se a T.I. desligar o MCP, a mesma chave volta a funcionar quando ligarem de novo
+- Conta bloqueada invalida a chave

@@ -12,7 +12,7 @@
     "start": "node dist/index.js",
     "dev": "tsx src/index.ts",
     "typecheck": "tsc --noEmit",
-    "test": "tsx --test src/servidor.test.ts"
+    "test": "tsx --test src/servidor.test.ts src/meta-anual-empresa.test.ts"
   },
   "engines": {
     "node": ">=20"

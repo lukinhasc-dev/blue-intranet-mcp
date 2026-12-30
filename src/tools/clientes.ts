@@ -6,14 +6,15 @@ export function registrarToolsClientes(server: McpServer, cliente: ClienteMcp) {
   const { apiGet } = cliente;
   server.tool(
     'meus_clientes',
-    'Lista os clientes da carteira do vendedor com total, receita, TPV, taxa média, última atividade e status (ativo/risco). Aceita busca por nome/CNPJ e paginação. Use para "quantos clientes eu tenho no total?", "qual meu cliente que menos fatura?", "quais clientes estão em risco?".',
+    'Lista os clientes da carteira do vendedor. resumo.total, resumo.ativos e resumo.risco valem para a carteira inteira. A lista respeita pagina, limite e status e vem da maior receita para a menor, no máximo 100 por página.',
     {
       busca: z.string().optional().describe('Texto para filtrar por nome ou CNPJ.'),
-      pagina: z.number().optional().describe('Número da página (padrão: 1).'),
-      ordenar: z.enum(['receita_liquida', 'nome', 'tpv']).optional().describe('Campo de ordenação.'),
+      status: z.enum(['ativo', 'atencao', 'risco']).optional(),
+      pagina: z.number().int().positive().optional().describe('Página. Padrão: 1.'),
+      limite: z.number().int().min(1).max(100).optional().describe('Itens na página. Padrão: 100.'),
     },
-    async ({ busca, pagina, ordenar }) => {
-      const res = await apiGet('/api/clientes', { busca, pagina, ordenar });
+    async ({ busca, status, pagina, limite }) => {
+      const res = await apiGet('/api/clientes', { busca, status, page: pagina, limit: limite ?? 100 });
       if (!res.ok) return { content: [{ type: 'text' as const, text: `Erro: ${(res.data as any).message ?? res.status}` }] };
       return { content: [{ type: 'text' as const, text: JSON.stringify(res.data, null, 2) }] };
     },
