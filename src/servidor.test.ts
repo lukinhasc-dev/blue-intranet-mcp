@@ -196,3 +196,63 @@ test('403 e 429 do validar não disparam outro refresh', async () => {
     await api.fechar();
   }
 });
+
+test('gerente comercial vê o time e diretoria só vê o dashboard geral', async () => {
+  const chaveAgatha = 'bp_44444444-4444-4444-8444-444444444444';
+  const chaveDiretoria = 'bp_55555555-5555-4555-8555-555555555555';
+  const accessAgatha = 'bp_dddddddd-dddd-4ddd-8ddd-ddddddddddd4';
+  const accessDiretoria = 'bp_eeeeeeee-eeee-4eee-8eee-eeeeeeeeeee5';
+  const api = await subir(async (req, res) => {
+    const body = await lerBody(req);
+    const json = body ? JSON.parse(body) as { refreshToken?: string; token?: string } : {};
+    res.setHeader('Content-Type', 'application/json');
+    if (req.url === '/api/mcp/refresh') {
+      const accessToken = json.refreshToken === chaveDiretoria ? accessDiretoria : accessAgatha;
+      res.end(JSON.stringify({
+        accessToken,
+        expiraEm: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+      }));
+      return;
+    }
+    if (req.url === '/api/mcp/validar') {
+      const diretoria = json.token === accessDiretoria;
+      res.end(JSON.stringify({
+        usuarioId: diretoria ? 4 : 3,
+        nome: diretoria ? 'Diretoria' : 'Agatha',
+        email: diretoria ? 'diretoria@bluepay.com.br' : 'agatha@bluepay.com.br',
+        role: diretoria ? 'DIRETORIA' : 'GERENTE_COMERCIAL',
+      }));
+      return;
+    }
+    res.writeHead(404);
+    res.end();
+  });
+  process.env.BLUEPAY_API_URL = api.url;
+  const mcp = await subir(atenderPedido);
+  const listar = (chave: string) => fetch(`${mcp.url}/mcp`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      Accept: 'application/json, text/event-stream',
+      'X-MCP-Key': chave,
+    },
+    body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }),
+  });
+  try {
+    const agatha = await (await listar(chaveAgatha)).text();
+    assert.equal(agatha.includes('membros_equipe'), true);
+    assert.equal(agatha.includes('metricas_gerais'), true);
+    assert.equal(agatha.includes('historico_vendas'), false);
+    assert.equal(agatha.includes('painel_metas'), false);
+
+    const diretoria = await (await listar(chaveDiretoria)).text();
+    assert.equal(diretoria.includes('metricas_gerais'), true);
+    assert.equal(diretoria.includes('resumo_dashboard'), true);
+    assert.equal(diretoria.includes('membros_equipe'), false);
+    assert.equal(diretoria.includes('ranking_unificado'), false);
+    assert.equal(diretoria.includes('meu_resumo'), false);
+  } finally {
+    await mcp.fechar();
+    await api.fechar();
+  }
+});

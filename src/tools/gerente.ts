@@ -402,3 +402,47 @@ export function registrarToolsHead(server: McpServer, cliente: ClienteMcp) {
     },
   );
 }
+
+/** Diretoria: a mesma consulta da aba Geral do Dashboard Comercial, e nada além dela. */
+export function registrarToolsDashboardGeral(server: McpServer, cliente: ClienteMcp) {
+  const { apiGet } = cliente;
+
+  server.tool(
+    'metricas_gerais',
+    'Dashboard geral da empresa no mês e no ano: receita, TPV, clientes, retenção, mix, evolução, top clientes e ranking. Não abre time nem ficha de uma pessoa.',
+    {
+      mes: mesParam,
+      ano: anoParam,
+    },
+    async ({ mes, ano }) => {
+      const agora = new Date();
+      const anoConsulta = ano ?? agora.getFullYear();
+      const [res, resumo] = await Promise.all([
+        apiGet('/api/metricas/geral', { mes, ano }),
+        apiGet('/api/metricas/resumo-anual-dc', { ano: anoConsulta }),
+      ]);
+      if (!res.ok) return { content: [{ type: 'text' as const, text: `Erro: ${(res.data as any).message ?? res.status}` }] };
+      const base: Record<string, unknown> = res.data && typeof res.data === 'object'
+        ? { ...(res.data as Record<string, unknown>) }
+        : { dados: res.data };
+      const calculado = resumo.ok ? montarMetaAnualEmpresa(resumo.data, anoConsulta, agora) : null;
+      const daApi = base.meta_anual_empresa;
+      const apiUtil = daApi && typeof daApi === 'object' && !('erro' in daApi) ? daApi : null;
+      const metaAnual = calculado
+        ?? apiUtil
+        ?? metaAnualIndisponivel((resumo.data as any)?.message ?? 'A composição anual da empresa não veio.');
+      return { content: [{ type: 'text' as const, text: JSON.stringify({ ...base, meta_anual_empresa: metaAnual }, null, 2) }] };
+    },
+  );
+
+  server.tool(
+    'resumo_dashboard',
+    'Resumo do mês no Dashboard Company, o mesmo bloco da aba Geral. Não lista pessoas nem clientes de um time.',
+    { mes: mesParam, ano: anoParam },
+    async ({ mes, ano }) => {
+      const res = await apiGet('/api/dashboard/resumo', { mes, ano });
+      if (!res.ok) return { content: [{ type: 'text' as const, text: `Erro: ${(res.data as any).message ?? res.status}` }] };
+      return { content: [{ type: 'text' as const, text: JSON.stringify(res.data, null, 2) }] };
+    },
+  );
+}
